@@ -1,0 +1,158 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:ArimaForecaster.Controls"
+        x:Class="ArimaForecaster.MainWindow"
+        Title="Прогноз рядов «год — значение»: ARIMA и перцептрон"
+        Width="1320" Height="860"
+        MinWidth="980" MinHeight="620"
+        WindowStartupLocation="CenterScreen">
+
+    <Window.Styles>
+        <Style Selector="TextBlock.header">
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,6,0,0" />
+        </Style>
+        <Style Selector="TextBlock.hint">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="#5A6270" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="TextBlock.label">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,0,8,0" />
+        </Style>
+        <Style Selector="NumericUpDown">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+        </Style>
+    </Window.Styles>
+
+    <Grid ColumnDefinitions="370,*">
+        <Border Grid.Column="0" Background="#F4F6F8" BorderBrush="#DDE1E6" BorderThickness="0,0,1,0">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="18" Spacing="10">
+
+                    <TextBlock Classes="header" Text="Исходные данные" />
+                    <TextBlock Classes="hint" Text="Файл .xlsx, первый лист: столбец A — год, столбец B — значение. Строки без чисел (например, заголовок) пропускаются." />
+                    <DockPanel>
+                        <Button x:Name="BrowseButton" DockPanel.Dock="Right" Margin="8,0,0,0" Content="Обзор…" Click="OnBrowseClick" />
+                        <TextBox x:Name="FilePathBox" IsReadOnly="True" Watermark="Файл не выбран" />
+                    </DockPanel>
+                    <TextBlock x:Name="DataInfoText" Classes="hint" />
+
+                    <Separator Margin="0,4" />
+                    <TextBlock Classes="header" Text="Разбиение на train / test" />
+                    <ComboBox x:Name="SplitModeBox" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="OnSplitModeChanged">
+                        <ComboBoxItem Content="Размер теста в процентах" />
+                        <ComboBoxItem Content="Размер теста в годах (последние N лет)" />
+                    </ComboBox>
+                    <Grid ColumnDefinitions="*,140">
+                        <TextBlock x:Name="TestSizeLabel" Classes="label" Text="Доля тестовой выборки, %" />
+                        <NumericUpDown x:Name="TestSizeBox" Grid.Column="1" Minimum="0" Maximum="90" Increment="1" Value="20" FormatString="0" ValueChanged="OnTestSizeChanged" />
+                    </Grid>
+                    <TextBlock x:Name="SplitInfoText" Classes="hint" />
+
+                    <Separator Margin="0,4" />
+                    <TextBlock Classes="header" Text="Прогноз и диагностика" />
+                    <Grid ColumnDefinitions="*,140">
+                        <TextBlock Classes="label" Text="Горизонт прогноза X, лет" />
+                        <NumericUpDown x:Name="HorizonBox" Grid.Column="1" Minimum="0" Maximum="200" Increment="1" Value="5" FormatString="0" />
+                    </Grid>
+                    <Grid ColumnDefinitions="*,140">
+                        <TextBlock Classes="label" Text="Число лагов для автокорреляции" />
+                        <NumericUpDown x:Name="AcfLagsBox" Grid.Column="1" Minimum="1" Maximum="100" Increment="1" Value="5" FormatString="0" />
+                    </Grid>
+
+                    <Separator Margin="0,4" />
+                    <TextBlock Classes="header" Text="Модель" />
+                    <ComboBox x:Name="ModelKindBox" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="OnModelKindChanged">
+                        <ComboBoxItem Content="ARIMA(p, d, q)" />
+                        <ComboBoxItem Content="Перцептрон (многослойный, MLP)" />
+                    </ComboBox>
+                    <TextBlock Classes="hint" Text="Порядок разностей d в обоих случаях определяется тестом Дики — Фуллера." />
+                    <Grid ColumnDefinitions="*,140">
+                        <TextBlock Classes="label" Text="Максимальный порядок d" />
+                        <NumericUpDown x:Name="MaxDBox" Grid.Column="1" Minimum="0" Maximum="2" Increment="1" Value="2" FormatString="0" />
+                    </Grid>
+
+                    <StackPanel x:Name="ArimaPanel" Spacing="10">
+                        <TextBlock Classes="hint" Text="p и q подбираются по минимуму AICc." />
+                        <Grid ColumnDefinitions="*,140">
+                            <TextBlock Classes="label" Text="Максимальный порядок p (AR)" />
+                            <NumericUpDown x:Name="MaxPBox" Grid.Column="1" Minimum="0" Maximum="6" Increment="1" Value="3" FormatString="0" />
+                        </Grid>
+                        <Grid ColumnDefinitions="*,140">
+                            <TextBlock Classes="label" Text="Максимальный порядок q (MA)" />
+                            <NumericUpDown x:Name="MaxQBox" Grid.Column="1" Minimum="0" Maximum="6" Increment="1" Value="3" FormatString="0" />
+                        </Grid>
+                    </StackPanel>
+
+                    <StackPanel x:Name="PerceptronPanel" Spacing="10" IsVisible="False">
+                        <TextBlock Classes="hint" Text="Сеть предсказывает следующее значение ряда разностей по L предыдущим. Один скрытый слой с tanh, обучение методом Adam." />
+                        <Grid ColumnDefinitions="*,140">
+                            <TextBlock Classes="label" Text="Число входов L (лагов)" />
+                            <NumericUpDown x:Name="MlpLagsBox" Grid.Column="1" Minimum="1" Maximum="30" Increment="1" Value="3" FormatString="0" />
+                        </Grid>
+                        <Grid ColumnDefinitions="*,140">
+                            <TextBlock Classes="label" Text="Нейронов в скрытом слое" />
+                            <NumericUpDown x:Name="MlpHiddenBox" Grid.Column="1" Minimum="1" Maximum="64" Increment="1" Value="4" FormatString="0" />
+                        </Grid>
+                        <Grid ColumnDefinitions="*,140">
+                            <TextBlock Classes="label" Text="Эпох обучения" />
+                            <NumericUpDown x:Name="MlpEpochsBox" Grid.Column="1" Minimum="100" Maximum="200000" Increment="500" Value="3000" FormatString="0" />
+                        </Grid>
+                        <Grid ColumnDefinitions="*,140">
+                            <TextBlock Classes="label" Text="Скорость обучения" />
+                            <NumericUpDown x:Name="MlpLearningRateBox" Grid.Column="1" Minimum="0.0001" Maximum="1" Increment="0.001" Value="0.01" FormatString="0.0000" />
+                        </Grid>
+                        <Grid ColumnDefinitions="*,140">
+                            <TextBlock Classes="label" Text="L2-регуляризация" />
+                            <NumericUpDown x:Name="MlpL2Box" Grid.Column="1" Minimum="0" Maximum="1" Increment="0.001" Value="0.001" FormatString="0.0000" />
+                        </Grid>
+                        <Grid ColumnDefinitions="*,140">
+                            <TextBlock Classes="label" Text="Перезапусков обучения" />
+                            <NumericUpDown x:Name="MlpRestartsBox" Grid.Column="1" Minimum="1" Maximum="100" Increment="1" Value="5" FormatString="0" />
+                        </Grid>
+                        <Grid ColumnDefinitions="*,140">
+                            <TextBlock Classes="label" Text="Seed генератора" />
+                            <NumericUpDown x:Name="MlpSeedBox" Grid.Column="1" Minimum="0" Maximum="1000000" Increment="1" Value="42" FormatString="0" />
+                        </Grid>
+                    </StackPanel>
+
+                    <Separator Margin="0,4" />
+                    <TextBlock Classes="header" Text="Двойное экспоненциальное сглаживание" />
+                    <CheckBox x:Name="ApplySmoothingBox" IsChecked="True" Content="Выполнять сглаживание" IsCheckedChanged="OnAutoSmoothingChanged" />
+                    <TextBlock Classes="hint" Text="Если выключено, модель ARIMA строится по исходным данным." />
+                    <CheckBox x:Name="AutoSmoothingBox" IsChecked="True" Content="Подбирать α и β автоматически" IsCheckedChanged="OnAutoSmoothingChanged" />
+                    <Grid ColumnDefinitions="*,140">
+                        <TextBlock Classes="label" Text="α — сглаживание уровня" />
+                        <NumericUpDown x:Name="AlphaBox" Grid.Column="1" Minimum="0.01" Maximum="0.99" Increment="0.01" Value="0.5" FormatString="0.00" />
+                    </Grid>
+                    <Grid ColumnDefinitions="*,140">
+                        <TextBlock Classes="label" Text="β — сглаживание тренда" />
+                        <NumericUpDown x:Name="BetaBox" Grid.Column="1" Minimum="0.01" Maximum="0.99" Increment="0.01" Value="0.3" FormatString="0.00" />
+                    </Grid>
+
+                    <Separator Margin="0,4" />
+                    <Button x:Name="RunButton" Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                            Padding="0,9" Content="Рассчитать" Click="OnRunClick" />
+                    <Button x:Name="SaveButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                            Padding="0,9" Content="Сохранить результат в xlsx…" IsEnabled="False" Click="OnSaveClick" />
+                    <TextBlock x:Name="StatusText" TextWrapping="Wrap" FontSize="12" />
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+
+        <Grid Grid.Column="1" Margin="14" RowDefinitions="3*,8,2*">
+            <Border Grid.Row="0" Background="White" BorderBrush="#DDE1E6" BorderThickness="1" CornerRadius="4" ClipToBounds="True">
+                <controls:LineChart x:Name="ChartView" />
+            </Border>
+            <GridSplitter Grid.Row="1" ResizeDirection="Rows" Background="Transparent" />
+            <TextBox x:Name="ReportBox" Grid.Row="2" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+                     FontFamily="Consolas, Menlo, DejaVu Sans Mono" FontSize="12"
+                     ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                     Watermark="Здесь появятся результаты тестов и параметры модели" />
+        </Grid>
+    </Grid>
+</Window>
