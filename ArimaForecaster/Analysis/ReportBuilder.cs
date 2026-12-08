@@ -52,10 +52,16 @@ public static class ReportBuilder
             else
             {
                 list.Add(new(adf, label, a.Statistic,
-                    $"крит. значения: 1% = {Formatting.Number(a.Critical1)}, 5% = {Formatting.Number(a.Critical5)}, 10% = {Formatting.Number(a.Critical10)}; лагов ΔY = {a.Lags}; набл. = {a.Observations} → {(a.IsStationary ? "стационарен" : "нестационарен")} (5%)"));
+                    $"крит. значения (по Маккиннону): 1% = {Formatting.Number(a.Critical1)}, 5% = {Formatting.Number(a.Critical5)}, 10% = {Formatting.Number(a.Critical10)}; лагов ΔY = {a.Lags}; набл. = {a.Observations} → {(a.IsStationary ? "стационарен" : "нестационарен")} (5%)"));
             }
         }
 
+        list.Add(new(adf, "Гипотезы теста", "H₀: ряд нестационарен (единичный корень); H₁: ряд стационарен",
+            "регрессия ΔX(t) = a + γ·X(t−1) + Σδᵢ·ΔX(t−i) + e; статистика — t-отношение для γ; H₀ отвергается, если статистика меньше критического значения (уровень 5%)"));
+        list.Add(new(adf, "Критические значения", "формулы Маккиннона (MacKinnon, 2010), вариант теста с константой без тренда",
+            "τ(T) = τ∞ + β₁/T + β₂/T² + β₃/T³, где T — число наблюдений в регрессии теста; 1%: −3,43035 − 6,5393/T − 16,786/T² − 79,433/T³; 5%: −2,86154 − 2,8903/T − 4,234/T² − 40,040/T³; 10%: −2,56677 − 1,5384/T − 2,809/T². Распределение статистики отличается от t-распределения, поэтому обычные пороги Стьюдента не применимы"));
+        list.Add(new(adf, "Число лагов ΔX", "подбирается по AIC",
+            "перебираются 0…⌊12·(n/100)^¼⌋ лагов (правило Швёрта), ограниченные длиной ряда"));
         list.Add(new(adf, "Выбранный порядок d", model.D, $"максимально допустимый d = {r.MaxD}"));
 
         string modelSection = model.Kind == ModelKind.Arima ? "Модель ARIMA" : "Модель: многослойный перцептрон";
@@ -91,16 +97,30 @@ public static class ReportBuilder
         list.Add(new(dw, "Оценка ρ ≈ 1 − DW/2", 1 - r.DurbinWatson / 2));
         list.Add(new(dw, "Вывод", DurbinWatsonConclusion(r.DurbinWatson)));
 
-        const string autocorrelation = "Автокорреляция";
+        const string autocorrelation = "Автокорреляция ряда r(k)";
+        double acfBound = AcfBound(r);
         list.Add(new(autocorrelation, "Число лагов", r.Autocorrelation.Length,
             r.Autocorrelation.Length < r.RequestedAcfLags ? $"запрошено {r.RequestedAcfLags}, ограничено длиной ряда" : string.Empty));
-        list.Add(new(autocorrelation, $"Граница значимости ±1.96/√n ({r.SeriesName})", 1.96 / Math.Sqrt(r.TrainCount)));
-        list.Add(new(autocorrelation, "Граница значимости ±1.96/√n (остатки)", 1.96 / Math.Sqrt(Math.Max(1, r.ResidualCount))));
+        list.Add(new(autocorrelation, $"Граница значимости ±1.96/√n ({r.SeriesName}, train)", acfBound));
         foreach (var row in r.Autocorrelation)
         {
-            list.Add(new(autocorrelation, $"r({row.Lag}): Y(t) и Y(t−{row.Lag})", row.SeriesAcf,
-                $"PACF = {Formatting.Number(row.SeriesPacf)}; ACF остатков = {Formatting.Number(row.ResidualAcf)}; Льюнг — Бокс Q = {Formatting.Number(row.LjungBoxQ)}, p = {Formatting.Number(row.LjungBoxP)}"));
+            list.Add(new(autocorrelation, $"r({row.Lag}): Y(t) и Y(t−{row.Lag})", row.SeriesAcf, AcfSignificance(row.SeriesAcf, acfBound)));
         }
+
+        const string ljungBox = "Тест Льюнга — Бокса (остатки модели на train)";
+        list.Add(new(ljungBox, "Гипотезы теста", "H₀: остатки независимы на лагах 1…k (белый шум); H₁: есть автокорреляция",
+            r.Model.LjungBoxAdjustment > 0
+                ? $"Q(k) = n(n+2)·Σ ρ̂ⱼ²/(n−j), j = 1…k; Q ~ χ² с df = k − p − q = k − {r.Model.LjungBoxAdjustment}"
+                : "Q(k) = n(n+2)·Σ ρ̂ⱼ²/(n−j), j = 1…k; Q ~ χ² с df = k (для перцептрона поправка на число параметров не применяется)"));
+        foreach (var row in r.Autocorrelation)
+        {
+            list.Add(new(ljungBox, $"Q({row.Lag}), лаги 1…{row.Lag}", row.LjungBoxQ,
+                row.LjungBoxDf > 0
+                    ? $"df = {row.LjungBoxDf}, p = {Formatting.Number(row.LjungBoxP)} → {(row.LjungBoxP < AnalysisPipeline.Significance ? "автокорреляция есть" : "автокорреляции нет")}"
+                    : "df ≤ 0: при k ≤ p + q тест не применяется"));
+        }
+
+        list.Add(new(ljungBox, "Вывод", LjungBoxConclusion(r)));
 
         const string quality = "Качество модели";
         string trainNote = $"train, {r.TrainMetrics.Count} набл.";
@@ -137,6 +157,28 @@ public static class ReportBuilder
                 : "дисперсии подвыборок не различаются — гомоскедастичность (5%)"));
 
         return list;
+    }
+
+    public static double AcfBound(AnalysisResult r) => 1.96 / Math.Sqrt(r.TrainCount);
+
+    public static string AcfSignificance(double value, double bound) =>
+        double.IsNaN(value) ? "н/д" : Math.Abs(value) > bound ? "значима" : "не значима";
+
+    public static string LjungBoxConclusion(AnalysisResult r)
+    {
+        var tested = r.Autocorrelation.Where(row => row.LjungBoxDf > 0 && double.IsFinite(row.LjungBoxP)).ToList();
+        if (tested.Count == 0)
+        {
+            return "тест не удалось провести: слишком мало лагов относительно числа параметров модели";
+        }
+
+        var significant = tested.Where(row => row.LjungBoxP < AnalysisPipeline.Significance).Select(row => row.Lag).ToList();
+        if (significant.Count == 0)
+        {
+            return $"автокорреляции в остатках нет (все p > 0,05 на лагах {tested[0].Lag}…{tested[^1].Lag}): остатки похожи на белый шум, модель учла зависимость в данных";
+        }
+
+        return $"в остатках есть автокорреляция (p < 0,05 при k = {string.Join(", ", significant)}): модель учла не всю зависимость в данных, стоит попробовать другую модель";
     }
 
     public static string DurbinWatsonConclusion(double value)

@@ -50,7 +50,6 @@ public sealed class PerceptronModel : IForecastModel
         }
 
         double residualMean = residuals.Count > 0 ? residuals.Average() : 0;
-        ResidualVariance = residuals.Count > 0 ? residuals.Sum(r => r * r) / residuals.Count : double.NaN;
         _residuals = residuals.Select(r => r - residualMean).ToArray();
     }
 
@@ -62,7 +61,6 @@ public sealed class PerceptronModel : IForecastModel
     public PerceptronSettings Settings { get; }
     public double TrainMse { get; }
     public double Loss { get; }
-    public double ResidualVariance { get; }
 
     public ModelKind Kind => ModelKind.Perceptron;
 
@@ -281,6 +279,9 @@ public sealed class PerceptronModel : IForecastModel
                 $"{Lags} входов → {Hidden} скрытых нейронов (tanh) → 1 линейный выход"),
             new(section, "Математический вид (сеть)", NetworkFormula,
                 "wₕᵢ, bₕ — веса и смещения скрытого слоя; vₕ, b — веса и смещение выхода; значения — на листе «Параметры модели»"),
+            new(section, "Зачем сеть работает с разностями (d)",
+                D == 0 ? "d = 0: ряд стационарен, разности не берутся" : $"d = {D}: сеть обучается на ряде {DifferencedSymbol}, а не на уровнях Y",
+                "порядок d выбран тестом Дики — Фуллера так же, как для ARIMA. Скрытые нейроны используют tanh, значения которой лежат в (−1; 1), поэтому выход сети ограничен: |Ŵ − m − s·b| ≤ s·Σ|vₕ|. Обученная на уровнях ряда с трендом сеть не может выдать значение выше уже виденных и не продлит рост. Изменения ряда после взятия разностей колеблются в привычном для сети диапазоне, а уровень восстанавливается сложением, поэтому прогноз может расти неограниченно. Кроме того, обе модели работают с одним и тем же рядом, что делает сравнение с ARIMA честным"),
             new(section, "Нормировка входов", $"z(t) = (W(t) − m) / s, W(t) = {DifferencedSymbol}(t)"),
             new(section, "Восстановление уровня ряда", Differencing.LevelEquation(D, "Ŵ(t)")),
             new(section, "m (среднее W на train)", Mean),
@@ -293,7 +294,6 @@ public sealed class PerceptronModel : IForecastModel
         }
 
         list.Add(new(section, "Число параметров сети", EffectiveParameters));
-        list.Add(new(section, "σ² остатков (ряд W, train)", ResidualVariance));
         list.Add(new(section, "MSE на train (в нормированных единицах)", TrainMse));
         list.Add(new(section, "Функция потерь (MSE + L2-штраф)", Loss));
         list.Add(new(section, "Обучение",

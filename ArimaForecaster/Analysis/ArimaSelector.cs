@@ -1,6 +1,6 @@
 namespace ArimaForecaster.Analysis;
 
-public sealed record ArimaCandidate(int P, int D, int Q, double Aic, double Aicc, double Bic, double Sigma2, bool Selected);
+public sealed record ArimaCandidate(int P, int D, int Q, double Aic, double Aicc, bool Selected);
 
 public sealed class ArimaSelection
 {
@@ -14,7 +14,7 @@ public sealed class ArimaSelection
     public TableData ToTable()
     {
         var rows = Candidates
-            .Select(c => new object?[] { c.P, c.D, c.Q, c.Aicc, c.Aic, c.Bic, c.Sigma2, c.Selected ? "да" : string.Empty })
+            .Select(c => new object?[] { c.P, c.D, c.Q, c.Aicc, c.Aic, c.Selected ? "да" : string.Empty })
             .ToList();
         int highlight = -1;
         for (int i = 0; i < Candidates.Count; i++)
@@ -27,7 +27,7 @@ public sealed class ArimaSelection
         }
 
         return new TableData(
-            new[] { "p", "d", "q", "AICc", "AIC", "BIC", "σ²", "Выбрана" },
+            new[] { "p", "d", "q", "AICc", "AIC", "Выбрана" },
             rows,
             "Все модели сравнивались на одной и той же выборке (условие по первым max p наблюдениям); выбранная модель затем переоценена на всех доступных наблюдениях.",
             highlight);
@@ -70,7 +70,7 @@ public static class ArimaSelector
 
         var candidates = fitted
             .OrderBy(Score)
-            .Select(model => new ArimaCandidate(model.P, model.D, model.Q, model.Aic, model.Aicc, model.Bic, model.Sigma2,
+            .Select(model => new ArimaCandidate(model.P, model.D, model.Q, model.Aic, model.Aicc,
                 model.P == best.P && model.Q == best.Q))
             .ToList();
 

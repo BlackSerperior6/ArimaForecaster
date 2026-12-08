@@ -73,8 +73,9 @@
                     <TextBlock Classes="hint" Text="Порядок разностей d в обоих случаях определяется тестом Дики — Фуллера." />
                     <Grid ColumnDefinitions="*,140">
                         <TextBlock Classes="label" Text="Максимальный порядок d" />
-                        <NumericUpDown x:Name="MaxDBox" Grid.Column="1" Minimum="0" Maximum="2" Increment="1" Value="2" FormatString="0" />
+                        <NumericUpDown x:Name="MaxDBox" Grid.Column="1" Minimum="0" Maximum="10" Increment="1" Value="2" FormatString="0" />
                     </Grid>
+                    <TextBlock Classes="hint" Text="d больше 2 на практике нужен редко: каждая разность усиливает шум, а прогноз становится многочленом высокой степени." />
 
                     <StackPanel x:Name="ArimaPanel" Spacing="10">
                         <TextBlock Classes="hint" Text="p и q подбираются по минимуму AICc." />

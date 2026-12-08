@@ -215,37 +215,43 @@ public static class ExcelIO
     {
         string[] headers =
         {
-            "Лаг k", $"ACF {r.SeriesNameGenitive} r(k)", $"PACF {r.SeriesNameGenitive}", "ACF остатков модели",
-            "Q Льюнга — Бокса", "df", "p-значение"
+            "Лаг k", $"r(k) {r.SeriesNameGenitive}", "Значимость r(k)",
+            "Q Льюнга — Бокса", "df", "p-значение", "Вывод по лагам 1…k"
         };
         WriteHeader(sheet, headers);
+        double bound = ReportBuilder.AcfBound(r);
         int row = 2;
         foreach (var item in r.Autocorrelation)
         {
             sheet.Cell(row, 1).Value = (double)item.Lag;
             SetNumber(sheet.Cell(row, 2), item.SeriesAcf, "0.0000");
-            SetNumber(sheet.Cell(row, 3), item.SeriesPacf, "0.0000");
-            SetNumber(sheet.Cell(row, 4), item.ResidualAcf, "0.0000");
-            SetNumber(sheet.Cell(row, 5), item.LjungBoxQ, "0.0000");
-            sheet.Cell(row, 6).Value = (double)item.LjungBoxDf;
-            SetNumber(sheet.Cell(row, 7), item.LjungBoxP, Formatting.ExcelNumberFormat(item.LjungBoxP));
+            sheet.Cell(row, 3).Value = ReportBuilder.AcfSignificance(item.SeriesAcf, bound);
+            SetNumber(sheet.Cell(row, 4), item.LjungBoxQ, "0.0000");
+            sheet.Cell(row, 5).Value = (double)item.LjungBoxDf;
+            SetNumber(sheet.Cell(row, 6), item.LjungBoxP, Formatting.ExcelNumberFormat(item.LjungBoxP));
+            sheet.Cell(row, 7).Value = item.LjungBoxDf <= 0 || !double.IsFinite(item.LjungBoxP)
+                ? "не применяется"
+                : item.LjungBoxP < AnalysisPipeline.Significance ? "автокорреляция есть" : "автокорреляции нет";
             row++;
         }
 
         row++;
-        sheet.Cell(row, 1).Value = $"Граница значимости ACF {r.SeriesNameGenitive} ±1.96/√n:";
-        SetNumber(sheet.Cell(row, 4), 1.96 / Math.Sqrt(r.TrainCount), "0.0000");
+        sheet.Cell(row, 1).Value = $"Граница значимости r(k) ±1.96/√n: {Formatting.Number(bound)}";
         row++;
-        sheet.Cell(row, 1).Value = "Граница значимости ACF остатков ±1.96/√n:";
-        SetNumber(sheet.Cell(row, 4), 1.96 / Math.Sqrt(Math.Max(1, r.ResidualCount)), "0.0000");
+        sheet.Cell(row, 1).Value = "Вывод по тесту Льюнга — Бокса: " + ReportBuilder.LjungBoxConclusion(r);
+        sheet.Cell(row, 1).Style.Font.Bold = true;
         row++;
-        sheet.Cell(row, 1).Value = $"Ряд — {(r.SmoothingApplied ? "сглаженные" : "исходные")} данные обучающей выборки; df теста Льюнга — Бокса = k − p − q.";
+        sheet.Cell(row, 1).Value = r.Model.LjungBoxAdjustment > 0
+            ? $"r(k) — по {(r.SmoothingApplied ? "сглаженным" : "исходным")} данным обучающей выборки; тест Льюнга — Бокса — по остаткам модели, df = k − p − q."
+            : $"r(k) — по {(r.SmoothingApplied ? "сглаженным" : "исходным")} данным обучающей выборки; тест Льюнга — Бокса — по остаткам модели, df = k.";
 
         sheet.Column(1).Width = 10;
-        for (int c = 2; c <= 7; c++)
+        for (int c = 2; c <= 6; c++)
         {
-            sheet.Column(c).Width = 24;
+            sheet.Column(c).Width = 20;
         }
+
+        sheet.Column(7).Width = 26;
 
         sheet.SheetView.FreezeRows(1);
     }

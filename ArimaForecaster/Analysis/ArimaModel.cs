@@ -26,7 +26,6 @@ public sealed class ArimaModel : IForecastModel
         int k = ParameterCount + 1;
         Aic = -2 * LogLikelihood + 2 * k;
         Aicc = observations - k - 1 > 0 ? Aic + 2.0 * k * (k + 1) / (observations - k - 1) : double.PositiveInfinity;
-        Bic = -2 * LogLikelihood + k * Math.Log(observations);
     }
 
     public int P { get; }
@@ -43,7 +42,6 @@ public sealed class ArimaModel : IForecastModel
     public double LogLikelihood { get; }
     public double Aic { get; }
     public double Aicc { get; }
-    public double Bic { get; }
 
     public int ParameterCount => P + Q + (HasConstant ? 1 : 0);
 
@@ -400,6 +398,12 @@ public sealed class ArimaModel : IForecastModel
             new(section, "Математический вид (развёрнутая форма)", ExpandedForm())
         };
 
+        if (!HasConstant)
+        {
+            list.Add(new(section, "Почему в модели нет константы", "при d ≥ 2 константа не включается",
+                $"константа при d = {D} означала бы, что {D}-я разность ряда в среднем постоянна и не равна нулю, и прогноз шёл бы по многочлену степени {D}: при d = 2 — по параболе (постоянное ускорение роста), при большем d — ещё круче. Такие прогнозы быстро становятся неправдоподобными, поэтому при d ≥ 2 константу не используют (так же по умолчанию поступает auto.arima в R). Модель без константы продлевает последний наклон ряда"));
+        }
+
         if (HasConstant)
         {
             list.Add(new(section, D == 0 ? "μ (среднее ряда)" : $"μ (среднее ряда ∇{Formatting.Superscript(D)}Y)", Mu));
@@ -416,11 +420,9 @@ public sealed class ArimaModel : IForecastModel
             list.Add(new(section, $"θ{Formatting.Subscript(j)}", Theta[j - 1], "коэффициент скользящего среднего"));
         }
 
-        list.Add(new(section, "σ² (дисперсия ошибок)", Sigma2));
         list.Add(new(section, "Логарифм правдоподобия", LogLikelihood));
         list.Add(new(section, "AIC", Aic));
         list.Add(new(section, "AICc", Aicc));
-        list.Add(new(section, "BIC", Bic));
         list.Add(new(section, "Наблюдений в оценке", Observations));
         list.Add(new(section, "Метод оценки",
             "условный МНК (CSS), оптимизация Нелдера — Мида; стационарность и обратимость обеспечены параметризацией через частные автокорреляции"));
